@@ -1,0 +1,25 @@
+[package]
+name = "photo-location-map"
+version = "1.0.0"
+edition = "2024"
+description = "EXIF GPS photo viewer and OpenStreetMap desktop application"
+license = "MIT"
+build = "build.rs"
+
+[dependencies]
+eframe = "0.35"
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
+kamadak-exif = "0.6"
+open = "5.3"
+rfd = "0.17"
+walkdir = "2.5"
+walkers = "0.56"
+
+[target.'cfg(windows)'.build-dependencies]
+ico = "0.5"
+image = { version = "0.25", default-features = false, features = ["png"] }
+winresource = "0.1"
+
+[profile.release]
+lto = "thin"
+strip = true
