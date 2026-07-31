@@ -14,8 +14,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("PhotoLocationMap")
             .with_icon(app_icon())
-            .with_inner_size([900.0, 600.0])
-+           .with_min_inner_size([900.0, 600.0])
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size([1000.0, 700.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };
