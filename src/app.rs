@@ -15,6 +15,10 @@ use crate::{
 
 const DEFAULT_LATITUDE: f64 = 35.681236;
 const DEFAULT_LONGITUDE: f64 = 139.767125;
+const THUMBNAIL_SIZE: Vec2 = Vec2::new(96.0, 72.0);
+const ROW_MARGIN: f32 = 6.0;
+/// 一覧の1行の高さ。表示範囲の行だけを描くため、全行を同じ高さに固定する。
+const ROW_HEIGHT: f32 = 72.0 + ROW_MARGIN * 2.0;
 
 pub struct PhotoLocationMapApp {
     photos: Vec<PhotoRecord>,
@@ -100,6 +104,8 @@ impl PhotoLocationMapApp {
                     self.progress = None;
                     self.status = if cancelled {
                         format!("検索を中止しました（{loaded}件読み込み済み）")
+                    } else if loaded == 0 {
+                        "対応する写真が見つかりません".to_owned()
                     } else {
                         let gps_count = self
                             .photos
@@ -131,12 +137,12 @@ impl PhotoLocationMapApp {
     }
 
     fn texture_for(
-        &mut self,
+        textures: &mut HashMap<PathBuf, TextureHandle>,
         context: &egui::Context,
         path: &Path,
         thumbnail: &Thumbnail,
     ) -> TextureHandle {
-        self.textures
+        textures
             .entry(path.to_path_buf())
             .or_insert_with(|| {
                 let image = egui::ColorImage::from_rgba_unmultiplied(
@@ -322,69 +328,101 @@ impl PhotoLocationMapApp {
                     })
                     .collect();
 
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for index in visible {
-                        let photo = self.photos[index].clone();
-                        let selected = self.selected == Some(index);
-                        let frame = egui::Frame::new()
-                            .fill(if selected {
-                                Color32::from_rgb(220, 235, 255)
-                            } else {
-                                Color32::TRANSPARENT
-                            })
-                            .corner_radius(6.0)
-                            .inner_margin(6.0);
+                // 写真が多くても重くならないよう、表示範囲の行だけを描く。
+                // 写真データ（サムネイルやEXIF）は複製せず参照する。
+                let photos = &self.photos;
+                let textures = &mut self.textures;
+                let selected_index = self.selected;
+                let mut clicked = None;
+                egui::ScrollArea::vertical().show_rows(
+                    ui,
+                    ROW_HEIGHT,
+                    visible.len(),
+                    |ui, range| {
+                        for &index in &visible[range] {
+                            let photo = &photos[index];
+                            let selected = selected_index == Some(index);
+                            let frame = egui::Frame::new()
+                                .fill(if selected {
+                                    Color32::from_rgb(220, 235, 255)
+                                } else {
+                                    Color32::TRANSPARENT
+                                })
+                                .corner_radius(6.0)
+                                .inner_margin(ROW_MARGIN);
 
-                        let response = frame
-                            .show(ui, |ui| {
-                                ui.set_min_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    if let Some(thumbnail) = &photo.thumbnail {
-                                        let texture =
-                                            self.texture_for(context, &photo.path, thumbnail);
-                                        ui.add(
-                                            egui::Image::new(&texture)
-                                                .fit_to_exact_size(Vec2::new(96.0, 72.0)),
-                                        );
-                                    } else {
-                                        ui.allocate_ui(Vec2::new(96.0, 72.0), |ui| {
-                                            ui.centered_and_justified(|ui| {
-                                                ui.label("画像なし");
+                            let response = frame
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.set_height(THUMBNAIL_SIZE.y);
+                                    ui.horizontal(|ui| {
+                                        if let Some(thumbnail) = &photo.thumbnail {
+                                            let texture = Self::texture_for(
+                                                textures,
+                                                context,
+                                                &photo.path,
+                                                thumbnail,
+                                            );
+                                            ui.add(
+                                                egui::Image::new(&texture)
+                                                    .fit_to_exact_size(THUMBNAIL_SIZE),
+                                            );
+                                        } else {
+                                            ui.allocate_ui(THUMBNAIL_SIZE, |ui| {
+                                                ui.centered_and_justified(|ui| {
+                                                    ui.label("画像なし");
+                                                });
                                             });
+                                        }
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(&photo.file_name).strong());
+                                            ui.label(
+                                                photo
+                                                    .taken_at
+                                                    .as_deref()
+                                                    .unwrap_or("撮影日時なし"),
+                                            );
+                                            let color = match photo.gps {
+                                                GpsState::Available { .. } => Color32::DARK_GREEN,
+                                                GpsState::Missing => Color32::GRAY,
+                                                GpsState::Error(_) => Color32::DARK_RED,
+                                            };
+                                            ui.colored_label(color, photo.gps.label());
                                         });
-                                    }
-                                    ui.vertical(|ui| {
-                                        ui.label(RichText::new(&photo.file_name).strong());
-                                        ui.label(
-                                            photo.taken_at.as_deref().unwrap_or("撮影日時なし"),
-                                        );
-                                        let color = match photo.gps {
-                                            GpsState::Available { .. } => Color32::DARK_GREEN,
-                                            GpsState::Missing => Color32::GRAY,
-                                            GpsState::Error(_) => Color32::DARK_RED,
-                                        };
-                                        ui.colored_label(color, photo.gps.label());
                                     });
-                                });
-                            })
-                            .response
-                            .interact(egui::Sense::click());
-                        if response.clicked() {
-                            self.select(index);
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if response.clicked() {
+                                clicked = Some(index);
+                            }
+                            // 行の高さを固定するため、区切り線は行間に描画だけ行う。
+                            let rect = response.rect;
+                            let y = rect.bottom() + ui.spacing().item_spacing.y / 2.0;
+                            ui.painter().hline(
+                                rect.x_range(),
+                                y,
+                                ui.visuals().widgets.noninteractive.bg_stroke,
+                            );
                         }
-                        ui.separator();
-                    }
-                });
+                    },
+                );
+                if let Some(index) = clicked {
+                    self.select(index);
+                }
             });
     }
 
     fn map_panel(&mut self, root: &mut egui::Ui) {
         egui::CentralPanel::default().show(root, |ui| {
-            let selected = self.selected_photo().cloned();
-            if let Some(photo) = selected {
+            // 地図表示に必要な項目だけを取り出し、サムネイルやEXIFは複製しない。
+            let selected = self
+                .selected_photo()
+                .map(|photo| (photo.file_name.clone(), photo.gps.clone()));
+            if let Some((file_name, gps)) = selected {
                 ui.horizontal(|ui| {
-                    ui.heading(&photo.file_name);
-                    if let Some((latitude, longitude)) = photo.gps.coordinates() {
+                    ui.heading(&file_name);
+                    if let Some((latitude, longitude)) = gps.coordinates() {
                         ui.label(format!("{latitude:.6}, {longitude:.6}"));
                         ui.allocate_ui_with_layout(
                             ui.available_size(),
@@ -403,7 +441,7 @@ impl PhotoLocationMapApp {
                         );
                     }
                 });
-                if let Some((latitude, longitude)) = photo.gps.coordinates() {
+                if let Some((latitude, longitude)) = gps.coordinates() {
                     let position = lon_lat(longitude, latitude);
                     Map::new(Some(&mut self.tiles), &mut self.map_memory, position)
                         .zoom_with_ctrl(false)
@@ -421,7 +459,7 @@ impl PhotoLocationMapApp {
                     ui.centered_and_justified(|ui| {
                         ui.vertical_centered(|ui| {
                             ui.heading("GPS情報がありません");
-                            if let GpsState::Error(error) = &photo.gps {
+                            if let GpsState::Error(error) = &gps {
                                 ui.colored_label(Color32::DARK_RED, error);
                             }
                         });
@@ -448,10 +486,11 @@ impl PhotoLocationMapApp {
         if !self.show_exif {
             return;
         }
-        let Some(photo) = self.selected_photo().cloned() else {
+        let Some(index) = self.selected.filter(|&index| index < self.photos.len()) else {
             self.show_exif = false;
             return;
         };
+        let photo = &self.photos[index];
 
         let close_requested = context.show_viewport_immediate(
             egui::ViewportId::from_hash_of("photo_exif_window"),
@@ -463,7 +502,7 @@ impl PhotoLocationMapApp {
             |ui, _viewport_class| {
                 let close_requested = ui.input(|input| input.viewport().close_requested());
                 egui::CentralPanel::default().show(ui, |ui| {
-                    Self::exif_contents(ui, &photo);
+                    Self::exif_contents(ui, photo);
                 });
                 close_requested
             },

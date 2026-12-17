@@ -11,7 +11,7 @@ use std::{
 };
 
 use eframe::egui;
-use image::GenericImageView;
+use image::{DynamicImage, GenericImageView, ImageDecoder, ImageReader};
 use walkdir::WalkDir;
 
 use crate::{
@@ -117,13 +117,40 @@ fn is_supported(path: &Path) -> bool {
         })
 }
 
+/// 画像とEXIFの向き（Orientation）を読み込む。`image::open`は向きを反映しないため、
+/// デコーダーから向きを取得して呼び出し側で適用する。
+fn open_oriented(path: &Path) -> image::ImageResult<(DynamicImage, image::metadata::Orientation)> {
+    let mut decoder = ImageReader::open(path)?
+        .with_guessed_format()?
+        .into_decoder()?;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let image = DynamicImage::from_decoder(decoder)?;
+    Ok((image, orientation))
+}
+
+fn swaps_axes(orientation: image::metadata::Orientation) -> bool {
+    use image::metadata::Orientation::*;
+    matches!(orientation, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)
+}
+
 fn load_photo(path: PathBuf) -> PhotoRecord {
     let metadata = fs::metadata(&path).ok();
     let parsed = exif_reader::parse(&path);
-    let (thumbnail, dimensions, image_warning) = match image::open(&path) {
-        Ok(image) => {
-            let dimensions = Some(image.dimensions());
-            let thumbnail = image.thumbnail(192, 144).to_rgba8();
+    let (thumbnail, dimensions, image_warning) = match open_oriented(&path) {
+        Ok((image, orientation)) => {
+            // EXIFの向きを反映したサムネイルと画像サイズを作る。縮小後に回転するので、
+            // 原寸画像を回転するより軽い。
+            let mut small = image.thumbnail(192, 144);
+            small.apply_orientation(orientation);
+            let (width, height) = image.dimensions();
+            let dimensions = Some(if swaps_axes(orientation) {
+                (height, width)
+            } else {
+                (width, height)
+            });
+            let thumbnail = small.to_rgba8();
             let width = thumbnail.width() as usize;
             let height = thumbnail.height() as usize;
             (

@@ -3,6 +3,13 @@
 写真のEXIF情報からGPS座標を読み取り、撮影場所を地図上に表示するデスクトップアプリです。  
 Rust、egui、OpenStreetMapを使用しています。
 
+## ダウンロード
+
+Windows版（Rust版）のリリースビルドはGitHub Releasesで配布しています。
+
+- [最新リリースのページ](https://github.com/nstation/photo_location_map_rust/releases/latest)
+- [PhotoLocationMap.exe を直接ダウンロード](https://github.com/nstation/photo_location_map_rust/releases/latest/download/PhotoLocationMap.exe)
+
 ## スクリーンショット
 
 ![サンプル写真の一覧と東京駅の撮影位置を表示した Rust 版の画面](docs/screenshot.png)
